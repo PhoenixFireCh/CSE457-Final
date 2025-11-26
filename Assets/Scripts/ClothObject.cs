@@ -15,17 +15,14 @@
  * - Three types of springs: structural (resist stretching), shear (resist shearing), 
  *   flexion (resist bending)
  * - Verlet Integration: A stable integration method that doesn't explicitly store velocity
- * - Overextension Constraint: Prevents springs from stretching too far (cloth isn't rubber!)
+ * - Overextension Constraint: Prevents springs from stretching too far
  * 
- * TODO Overview:
- *  - Define spring connection offsets
- *  - Set up spring forces for each particle
- *  - Implement fixed point detection
- *  - Calculate rest length for springs
- *  - Implement spring force (Hooke's Law)
- *  - Implement overextension constraint
- *  - Structure the main physics loop
- *  - Implement Verlet integration
+ * TODO Overview (5 tasks):
+ *  1. Implement spring force using Hooke's Law (GetForce)
+ *  2. Implement overextension constraint (CalculateDynamicInverseConstraint)
+ *  3. Define shear and flexion spring connections (generateParticles)
+ *  4. Implement fixed point detection (checkFixedPoint)
+ *  5. Implement the physics loop with Verlet integration (ComputeMovement)
  * 
  * Suggestions:
  * - Start with Scene_FourCornersFixed to test basic behavior
@@ -126,55 +123,57 @@ public class SpringForce
         _dynamicInverseConstraint = dynamicInverseConstraint;
         _criticalDisplacementRatio = criticalDisplacementRatio;
         
-        // TODO: Calculate and store the rest length of the spring in _restDest
-        // This should be the initial distance between p1 and p2
-        _restDist = 0; // YOUR CODE HERE
+        // Rest length is the initial distance between particles
+        _restDist = Vector3.Distance(p2.Position, p1.Position);
     }
 
+    // ==================== TODO 1: Implement Hooke's Law ====================
+    // 
+    // Hooke's Law describes how springs behave:
+    //   F = k * (currentDistance - restDistance)
+    // 
+    // The force should pull p1 toward p2 when stretched, push away when compressed.
+    //
+    // Steps:
+    //   1. Calculate the current distance between _p2 and _p1
+    //   2. Get the unit direction vector from _p1 toward _p2
+    //   3. Calculate the spring force magnitude using Hooke's Law
+    //   4. Return the force vector (magnitude * direction)
+    //
+    // Hint: Use Vector3.Distance() and Vector3.Normalize()
+    // ===========================================================================
     public Vector3 GetForce()
     {
-        // TODO: Implement Hooke's Law for spring force
-        // Formula: F = k * (currentDistance - restDistance)
-        // Note: The force should be applied in the direction from p1 to p2.
-        //
-        // Steps:
-        // 1. Calculate the current distance between _p2 and _p1
-        // 2. Get the unit direction vector from _p1 to _p2
-        // 3. Calculate the spring force magnitude using Hooke's Law
-        // 4. Return the force vector (magnitude * direction)
-        //
-        // Hint: Use Vector3.Distance() and Vector3.Normalize()
-        
-        // YOUR CODE HERE
+        // YOUR CODE HERE (approximately 4 lines)
         
         return Vector3.zero; // Placeholder - replace this
     }
 
+    // ==================== TODO 2: Implement Overextension Constraint ====================
+    //
+    // This prevents springs from stretching too far (cloth isn't infinitely elastic).
+    // When a spring stretches beyond _criticalDisplacementRatio of its rest length,
+    // we need to pull particles back toward each other.
+    //
+    // Your implementation should:
+    //   1. Check if the spring is overextended (stretched too far)
+    //   2. If so, calculate how much to move _p1 to fix it:
+    //      - If _p2 is fixed: _p1 must move the full correction
+    //      - If neither is fixed: _p1 moves half (the other half comes from _p2's spring)
+    //   3. Accumulate the correction into _p1.inverseConstraintAccumulator
+    //
+    // Note: We only move _p1 here. The symmetric spring from _p2 handles _p2's movement.
+    // ====================================================================================
+    // ====================================================================================
     public void CalculateDynamicInverseConstraint()
     {
         if (_dynamicInverseConstraint)
         {
-            // TODO: Implement the overextension constraint
-            // This prevents springs from stretching beyond a given critical ratio
-            //
-            // Steps:
-            // 1. Calculate current distance between particles
-            // 2. Check if (distance - _restDist) / _restDist > _criticalDisplacementRatio
-            // 3. If overextended, calculate how much to move particles:
-            //    - If _p2 is fixed: move _p1 the full distance toward _p2
-            //    - If neither fixed: split the correction equally between both
-            //    - If _p1 is fixed: don't move anything (not a case we handle)
-            // 4. Add and accumulate the correction to _p1.inverseConstraintAccumulator accordingly
-            //
-            // Important: The target distance should be _restDist * (1 + _criticalDisplacementRatio)
-            // Important: Only _p1 should be moved (or both equally), never _p2 alone
-            //
-            // Hint: If _p2 is fixed, you should calculate newPos for _p1
-            // Hint: If neither fixed, each moves half the excess distance toward the other
-            
             Vector3 amountToMove = Vector3.zero;
             
-            // YOUR CODE HERE
+            // YOUR CODE HERE (approximately 10-15 lines)
+            
+            _p1.inverseConstraintAccumulator += amountToMove;
         }
     }
 }
@@ -249,37 +248,32 @@ public class ClothObject : MonoBehaviour
         }
     }
 
+    // ==================== TODO 3: Implement Fixed Point Detection ====================
+    //
+    // Determine if the particle at grid position (x, y) should be "pinned" in place.
+    // Fixed particles don't move during simulation (like cloth pinned to a wall).
+    //
+    // The cloth grid looks like this (for a 10x10 grid):
+    //
+    //   (0,0) -------- (0,9)        <- top edge (x=0)
+    //     |              |
+    //     |              |
+    //     |              |
+    //   (9,0) -------- (9,9)        <- bottom edge (x=xParticles-1)
+    //
+    // Handle three cases based on boolean flags (only one is true at a time):
+    //
+    //   fourCornersFixed: Fix all 4 corners
+    //   threeCornersFixed: Fix top-left, top-right, bottom-left (not bottom-right)
+    //   twoCornersFixed: Fix only top-left and top-right
+    //
+    // Return true if (x,y) should be fixed, false otherwise.
+    // ====================================================================================
     private bool checkFixedPoint(int x, int y)
     {
-        // TODO: Implement logic to determine if particle at (x,y) should be fixed
-        // A fixed particle doesn't move during simulation (like pinning cloth to a wall)
-        //
-        // You need to handle three cases based on the boolean flags:
-        // 
-        // Case 1 - fourCornersFixed (when true):
-        //   Fix all 4 corners of the cloth:
-        //   - Top-left: (0, 0)
-        //   - Top-right: (0, yParticles-1)
-        //   - Bottom-left: (xParticles-1, 0)
-        //   - Bottom-right: (xParticles-1, yParticles-1)
-        //
-        // Case 2 - threeCornersFixed (when true):
-        //   Fix 3 corners, leaving bottom-right free:
-        //   - Top-left: (0, 0)
-        //   - Top-right: (0, yParticles-1)
-        //   - Bottom-left: (xParticles-1, 0)
-        //
-        // Case 3 - twoCornersFixed (when true):
-        //   Fix only the left edge corners:
-        //   - Top-left: (0, 0)
-        //   - Top-right: (0, yParticles-1)
-        //
-        // Hint: Only one of these flags will be true at a time for a given scene
-        // Hint: Use if statements to check x and y coordinates
+        // YOUR CODE HERE (approximately 15-20 lines)
         
-        // YOUR CODE HERE
-        
-        return false;
+        return false; // Placeholder - replace this
     }
 
     private void generateParticles()
@@ -289,21 +283,17 @@ public class ClothObject : MonoBehaviour
 
         mesh.name = "Procedural Grid";
 
-        // TODO: Define the offset arrays for the three types of spring connections
-        // Each offset is represented as {i_offset, j_offset} from the current particle at (i,j)
+        // ==================== TODO 4: Define Spring Connection Offsets ====================
         //
-        // Structural springs: Connect to horizontal & vertical neighbors (4 connections)
-        //   - Should connect to: left, right, up, down
-        //   - Example: {-1, 0} means one particle to the left
+        // Each spring type connects particles in different patterns.
+        // Offsets are {i_offset, j_offset} from the current particle at (i, j).
         //
-        // Shear springs: Connect to diagonal neighbors (4 connections)  
-        //   - Should connect to: upper-left, upper-right, lower-left, lower-right
+        // Structural springs: Connect to immediate horizontal & vertical neighbors (4 connections)
+        // Shear springs: Connect to diagonal neighbors (4 connections)
+        // Flexion springs: Connect to particles 2 steps away in each cardinal direction (4 connections)
         //
-        // Flexion springs: Connect to next-nearest neighbors (4 connections)
-        //   - Should connect to: 2 left, 2 right, 2 up, 2 down
-        //   - These help prevent excessive bending
-        //
-        // Hint: The format is int[,] arrayName = { {i_offset1, j_offset1}, {i_offset2, j_offset2}, ... };
+        // Example: An offset of {-1, 0} connects to the particle one step "left" in the i direction
+        // ====================================================================================
         
         int[,] structuralConnections = { /* YOUR CODE HERE */ };
         int[,] shearConnections = { /* YOUR CODE HERE */ };
@@ -360,46 +350,86 @@ public class ClothObject : MonoBehaviour
         mesh.triangles = triangles;
         mesh.RecalculateNormals();
 
-        // TODO: Create and assign spring forces for each particle
-        // For each particle at position (i, j):
-        //   1. Create an empty list to hold SpringForce objects
-        //   2. Get reference to the current particle: particles[i * xParticles + j]
-        //   3. Check if the current particle is fixed using checkFixedPoint(i, j)
-        //   4. For each of the three spring types (structural, shear, flexion):
-        //      a. Loop through the connection offsets you've defined
-        //      b. Calculate neighbor position: offset_i = i + offset, offset_j = j + offset
-        //      c. Check if neighbor is within bounds (0 <= offset_i < xParticles, etc.)
-        //      d. If out of bounds, skip this connection (use continue)
-        //      e. Check if the neighbor particle is fixed
-        //      f. Get reference to neighbor particle: particles[offset_i * xParticles + offset_j]
-        //      g. Create a new SpringForce with appropriate parameters (see below)
-        //      h. Add the SpringForce to your list
-        //   5. Assign the completed list to the particle using SetForces()
-        //
-        // SpringForce constructor parameters:
-        //   new SpringForce(springConstant, p1, p2, p1Fixed, p2Fixed, useDynamicConstraint, criticalDisplacementRatio)
-        //   
-        //   - springConstant: use structuralConstant, shearConstant, or flexionConstant
-        //   - p1: current particle
-        //   - p2: neighbor particle
-        //   - p1Fixed: whether current particle is fixed
-        //   - p2Fixed: whether neighbor particle is fixed
-        //   - useDynamicConstraint: true for STRUCTURAL springs ONLY, false for others
-        //   - criticalDisplacementRatio: pass the member variable criticalDisplacementRatio
-        //
-        // Hint: You'll need three separate loops (or one loop with three sections) for the three spring types
-        // Hint: The particle at (i,j) is stored at index [i * xParticles + j] in the particles list
-        // Hint: Make sure to check array bounds before accessing particles
-        
+        // Create and assign spring forces for each particle
+        // This code creates springs based on the connection arrays defined above
         for (int i = 0; i < xParticles; i++)
         {
             for (int j = 0; j < yParticles; j++)
             {
-                // YOUR CODE HERE
+                List<SpringForce> forces = new List<SpringForce>();
+                Particle p1 = particles[i * xParticles + j];
+                bool p1Fixed = checkFixedPoint(i, j);
+
+                // Create structural springs
+                for (int k = 0; k < structuralConnections.GetLength(0); k++)
+                {
+                    int offset_i = i + structuralConnections[k, 0];
+                    int offset_j = j + structuralConnections[k, 1];
+
+                    // Skip if neighbor is out of bounds
+                    if (offset_i < 0 || offset_i >= xParticles || offset_j < 0 || offset_j >= yParticles)
+                    {
+                        continue;
+                    }
+
+                    bool p2Fixed = checkFixedPoint(offset_i, offset_j);
+                    Particle p2 = particles[offset_i * xParticles + offset_j];
+                    
+                    // Structural springs use dynamic constraint
+                    forces.Add(new SpringForce(structuralConstant, p1, p2, p1Fixed, p2Fixed, true, criticalDisplacementRatio));
+                }
+                
+                // Create shear springs
+                for (int k = 0; k < shearConnections.GetLength(0); k++)
+                {
+                    int offset_i = i + shearConnections[k, 0];
+                    int offset_j = j + shearConnections[k, 1];
+
+                    if (offset_i < 0 || offset_i >= xParticles || offset_j < 0 || offset_j >= yParticles)
+                    {
+                        continue;
+                    }
+
+                    bool p2Fixed = checkFixedPoint(offset_i, offset_j);
+                    Particle p2 = particles[offset_i * xParticles + offset_j];
+                    
+                    // Shear springs do NOT use dynamic constraint
+                    forces.Add(new SpringForce(shearConstant, p1, p2, p1Fixed, p2Fixed, false, criticalDisplacementRatio));
+                }
+                
+                // Create flexion springs
+                for (int k = 0; k < flexionConnections.GetLength(0); k++)
+                {
+                    int offset_i = i + flexionConnections[k, 0];
+                    int offset_j = j + flexionConnections[k, 1];
+
+                    if (offset_i < 0 || offset_i >= xParticles || offset_j < 0 || offset_j >= yParticles)
+                    {
+                        continue;
+                    }
+
+                    bool p2Fixed = checkFixedPoint(offset_i, offset_j);
+                    Particle p2 = particles[offset_i * xParticles + offset_j];
+                    
+                    // Flexion springs do NOT use dynamic constraint
+                    forces.Add(new SpringForce(flexionConstant, p1, p2, p1Fixed, p2Fixed, false, criticalDisplacementRatio));
+                }
+                
+                p1.SetForces(forces);
             }
         }
     }
 
+    // Handles collision response between a particle and all scene colliders
+    //
+    // When a particle penetrates a collider:
+    //  1. The particle is pushed out to the surface using the correctedPos
+    //  2. The velocity is decomposed into its normal and tangential components
+    //  3. The normal component is reflected and scaled by its restitution (its bounciness)
+    //  4. The tangential component is scaled by its friction
+    //  5. The lastPosition is updated to account for the new velocity for Verlet integration
+    //
+    // This function willb ecalled after integration, but before constraints are applied.
     private void HandleCollisions(Particle p)
     {
         if (!enableCollisions || colliders == null) return;
@@ -411,18 +441,37 @@ public class ClothObject : MonoBehaviour
             
             if (collider.CheckCollision(p.Position, out correctedPos, out normal))
             {
+                // Push the particle out of the collider
                 p.Position = correctedPos;
+
+                // Derive velocity from Verlet position
                 Vector3 velocity = (p.Position - p.lastPosition) / Time.deltaTime;
+
+                // Decompose velocity into normal and tangential components
                 float normalVelocity = Vector3.Dot(velocity, normal);
                 Vector3 tangentialVelocity = velocity - normal * normalVelocity;
+
+                // Apply restitution (bounce) to nomral component, friction to tangential component
                 normalVelocity = -normalVelocity * collider.restitution;
                 tangentialVelocity *= collider.friction;
+
+                // Reconstruct velocity and update lastPosition for Verlet
                 velocity = normal * normalVelocity + tangentialVelocity;
                 p.lastPosition = p.Position - velocity * Time.deltaTime;
             }
         }
     }
     
+    // Calculates an approximate surface normal at a particle position.
+    // 
+    // The normal is computed by averaging cross products of edges from adjacent triangles.
+    // This is used for our wind calculations - wind only affects surfaces facing into the wind.
+    // 
+    // For a particle at (i,j), we look at up to two adjacent triangles:
+    // - Upper-left triangle: formed with particles at (i-1,j) and (i,j-1)
+    // - Lower-right triangle: formed with particles at (i+1,j) and (i,j+1)
+    // 
+    // The cross product of two edge vectors gives a vector perpendicular to the surface.
     private Vector3 CalculateParticleNormal(int i, int j)
     {
         Vector3 normal = Vector3.zero;
@@ -452,6 +501,16 @@ public class ClothObject : MonoBehaviour
         return normal.normalized;
     }
     
+    // Calculates the wind force acting on a particle based on its position and surface normal.
+    //
+    // The wind model has two components:
+    // 1. Turbulence: Perlin noise creates natural-looking gusts that vary over space and time.
+    //    The noise is sampled using position and time, so nearby particles experience similar gusts.
+    // 2. Normal effect: Wind only pushes on surfaces facing into it (like a sail).
+    //    The dot product between the surface normal and wind direction determines this.
+    //    A surface perpendicular to wind gets full force; parallel surfaces get none.
+    // 
+    // Returns the wind force vector to be applied to the particle.
     private Vector3 GetWindAtPoint(Vector3 position, Vector3 normal)
     {
         if (!enableWind) return Vector3.zero;
@@ -468,6 +527,17 @@ public class ClothObject : MonoBehaviour
         return wind * normalEffect;
     }
     
+    // Processes keyboard input to control wind direction and strength in real-time.
+    // 
+    // NOTE: You may need to increase wind strength significantly to see its effects.
+    //
+    // Controls:
+    // - WASD / Arrow keys: Change wind direction (accumulates for diagonal wind)
+    // - Q: Decrease wind strength
+    // - E: Increase wind strength  
+    // - Space: Toggle wind on/off
+    // 
+    // Called every frame in Update() to allow for control during simulation.
     private void HandleWindControls()
     {
         if (!enableWind) return;
@@ -526,97 +596,63 @@ public class ClothObject : MonoBehaviour
         ComputeMovement();
     }
 
+    // ==================== TODO 5: Implement Physics Loop ====================
+    //
+    // This is the heart of your cloth simulation. The physics update happens
+    // in three phases, each requiring a nested loop over all particles.
+    //
+    // Each phase follows the same loop pattern:
+    //   for i in [0, xParticles), for j in [0, yParticles):
+    //     - Skip fixed particles using checkFixedPoint(i, j)
+    //     - Access particle at: particles[i * xParticles + j]
+    //
+    // =========================================================================
     public void ComputeMovement()
     {
-        // TODO: Implement the complete physics update loop
-        // This is the heart of your cloth simulation. It should happen in three phases:
-        //
-        // ============================================================================
-        // PART 1: FORCE ACCUMULATION
-        // ============================================================================
-        // For each particle in the grid (nested loop over i: 0 to xParticles, j: 0 to yParticles):
-        //   - Skip if particle is fixed (use checkFixedPoint(i, j))
-        //   - Get reference to particle: particles[i * xParticles + j]
-        //   - Calculate spring forces: call p.GetForces()
-        //   - Add global forces (gravity, drag):
-        //       * Set p.Velocity (needed for drag calculation)
-        //       * For each force in _globalForces list, call force.GetForce(p)
-        //   - (Optional) Add wind forces if enabled:
-        //       * Calculate particle normal: CalculateParticleNormal(i, j)
-        //       * Get wind at particle: GetWindAtPoint(p.Position, normal)
-        //       * Multiply by mass: windForce * p.Mass
-        //   - Accumulate all forces: p.forceAccumulator += totalForces
-        //
-        // ============================================================================
-        // PART 2: INTEGRATION, COLLISION, AND CONSTRAINT CALCULATION
-        // ============================================================================
-        // For each non-fixed particle:
-        //   - Perform Verlet integration (see TODO below)
-        //   - Handle collisions: HandleCollisions(p)
-        //   - Calculate dynamic inverse constraints: p.CalculateDynamicInverseConstraint()
-        //
-        // ============================================================================
-        // PART 3: CONSTRAINT APPLICATION AND MESH UPDATE
-        // ============================================================================
-        // For each non-fixed particle:
-        //   - Apply accumulated constraint corrections: p.ApplyDynamicInverseConstraint()
-        //   - Update mesh vertices from particle position (see below)
-        //
-        // After all particles are updated:
-        //   - Transform vertices from world space to local space
-        //   - Update mesh and recalculate normals
-        //
-        // ============================================================================
-        // MESH UPDATE DETAILS:
-        // ============================================================================
-        // The mesh has double-sided rendering (front and back faces), so there are 2x vertices.
-        // For particle at (i,j):
-        //   - Front vertex index: i * xParticles + j
-        //   - Back vertex index: (xParticles * yParticles) + i * xParticles + j
-        // Set both to p.Position
-        //
-        // After updating all vertices, transform to local space:
-        //   for (int i = 0; i < vertices.Length / 2; i++)
-        //   {
-        //       vertices[i] = _transform.InverseTransformPoint(vertices[i]);
-        //       vertices[xParticles * yParticles + i] = vertices[i];
-        //   }
-        //
-        // Hint: You'll need three separate nested loops (one for each part)
-        // Hint: Each loop structure is similar: for i, for j, check fixed, get particle
+        // =====================================================================
+        // PHASE 1: FORCE ACCUMULATION
+        // =====================================================================
+        // For each non-fixed particle, sum up all forces acting on it:
+        //   - Spring forces (use p.GetForces())
+        //   - Global forces like gravity and drag (loop through _globalForces)
+        //   - Wind forces if enabled (use CalculateParticleNormal and GetWindAtPoint)
+        // Add the total to p.forceAccumulator
         
-        // YOUR CODE HERE
+        // YOUR CODE HERE - Phase 1
         
-        // Update mesh (this part is provided)
+        
+        // =====================================================================
+        // PHASE 2: VERLET INTEGRATION + COLLISIONS + CONSTRAINTS
+        // =====================================================================
+        // For each non-fixed particle:
+        //   1. Compute acceleration from accumulated forces (F = ma)
+        //   2. Clear the force accumulator for next frame
+        //   3. Apply Verlet integration to compute new position:
+        //        newPos = 2*current - last + accel*dt²
+        //      IMPORTANT: Save lastPosition BEFORE updating Position!
+        //   4. Update velocity for next frame's drag calculation
+        //   5. Handle collisions with HandleCollisions(p)
+        //   6. Calculate constraints with p.CalculateDynamicInverseConstraint()
+        
+        // YOUR CODE HERE - Phase 2
+        
+        
+        // =====================================================================
+        // PHASE 3: APPLY CONSTRAINTS + UPDATE MESH
+        // =====================================================================
+        // For each non-fixed particle:
+        //   1. Apply constraint corrections with p.ApplyDynamicInverseConstraint()
+        //   2. Copy particle position to mesh vertices array
+        //      (Remember: mesh is double-sided, so update both front and back)
+        //
+        // After the particle loop, transform all vertices to local space
+        // using _transform.InverseTransformPoint()
+        
+        // YOUR CODE HERE - Phase 3
+        
+        
+        // Update mesh (provided)
         mesh.vertices = vertices;
         mesh.RecalculateNormals();
     }
-    
-    // TODO: Implement Verlet Integration
-    // Verlet integration updates position without explicitly storing velocity.
-    // It uses the current position, last position, and acceleration.
-    //
-    // Formula: newPosition = 2*currentPosition - lastPosition + acceleration*(deltaTime)^2
-    //
-    // Steps to implement (do this for each particle in part 2):
-    //   1. Calculate acceleration from accumulated forces
-    //      Formula: acceleration = forceAccumulator / mass
-    //   2. Clear the force accumulator for next frame
-    //      Set forceAccumulator = Vector3.zero
-    //   3. Calculate new position using Verlet formula
-    //      newPosition = 2*Position - lastPosition + acceleration*dt*dt
-    //      (where dt is Time.deltaTime)
-    //   4. Update lastPosition to current Position (BEFORE changing Position!)
-    //      lastPosition = Position
-    //   5. Update Position to newPosition
-    //      Position = newPosition
-    //   6. Update velocity for drag calculation next frame
-    //      velocity += acceleration * dt
-    //      Use: p.SetVelocity(p.GetVelocity() + accel * Time.deltaTime)
-    //
-    // Important: Steps 4 and 5 order matters! Save lastPosition before updating Position
-    //
-    // Hint: After this integration, you should call:
-    //       - HandleCollisions(p)
-    //       - p.CalculateDynamicInverseConstraint()
 }
