@@ -39,6 +39,8 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using DefaultNamespace;
+using UnityEngine.InputSystem.Interactions;
+using Unity.IntegerTime;
 
 public class Particle
 {
@@ -144,9 +146,10 @@ public class SpringForce
     // ===========================================================================
     public Vector3 GetForce()
     {
-        // YOUR CODE HERE (approximately 4 lines)
-        
-        return Vector3.zero; // Placeholder - replace this
+        float distance = Vector3.Distance(_p1.Position, _p2.Position);
+        Vector3 unitVec = (_p2.Position - _p1.Position).normalized;
+        float force = _k * (distance - _restDist);
+        return force * unitVec;
     }
 
     // ==================== TODO 2: Implement Overextension Constraint ====================
@@ -170,13 +173,28 @@ public class SpringForce
         if (_dynamicInverseConstraint)
         {
             Vector3 amountToMove = Vector3.zero;
+            float distance = Vector3.Distance(_p1.Position, _p2.Position);
+            Vector3 normal = (_p2.Position - _p1.Position).normalized;
+            float ratio = (distance - _restDist)/_restDist;
             
-            // YOUR CODE HERE (approximately 10-15 lines)
-            
+            if (ratio > _criticalDisplacementRatio && !_p1Fixed)
+            {
+                float diff = _restDist * (1 + _criticalDisplacementRatio);
+                Vector3 compensation = (distance - diff) * normal;
+                if (!_p2Fixed) // Both un-fixed
+                {
+                    amountToMove = compensation/2;
+                } else // one fixed
+                {
+                    amountToMove = compensation;
+                }
+                amountToMove *= 0.5f;
+            }
             _p1.inverseConstraintAccumulator += amountToMove;
         }
     }
 }
+
 
 public class ClothObject : MonoBehaviour
 {
@@ -271,7 +289,23 @@ public class ClothObject : MonoBehaviour
     // ====================================================================================
     private bool checkFixedPoint(int x, int y)
     {
-        // YOUR CODE HERE (approximately 15-20 lines)
+        bool tL = x == 0 && y == 0;
+        bool tR = x == 0  && y == yParticles - 1;
+        bool bL = x == xParticles - 1 && y == 0;
+        bool bR = x == xParticles - 1 && y == yParticles - 1;
+
+        if (fourCornersFixed)
+        {
+            return tL || tR || bL || bR;
+        }
+        if (threeCornersFixed)
+        {
+            return tL || tR || bL;
+        }
+        if (twoCornersFixed)
+        {
+            return tL || tR;
+        }
         
         return false; // Placeholder - replace this
     }
@@ -280,7 +314,6 @@ public class ClothObject : MonoBehaviour
     {
         GetComponent<MeshFilter>().mesh = mesh = new Mesh();
         GetComponent<MeshCollider>().sharedMesh = mesh;
-
         mesh.name = "Procedural Grid";
 
         // ==================== TODO 4: Define Spring Connection Offsets ====================
@@ -295,9 +328,25 @@ public class ClothObject : MonoBehaviour
         // Example: An offset of {-1, 0} connects to the particle one step "left" in the i direction
         // ====================================================================================
         
-        int[,] structuralConnections = { /* YOUR CODE HERE */ };
-        int[,] shearConnections = { /* YOUR CODE HERE */ };
-        int[,] flexionConnections = { /* YOUR CODE HERE */ };
+        int[,] structuralConnections = {
+            {-1, 0},
+            {1, 0},
+            {0, 1},
+            {0, -1}
+         };
+        int[,] shearConnections = {
+            {-1, -1},
+            {1, 1},
+            {1, -1},
+            {-1, 1}
+        };
+        int[,] flexionConnections =
+        {
+            {-2, 0},
+            {2, 0},
+            {0, 2},
+            {0, -2}
+        };
 
         vertices = new Vector3[xParticles * yParticles * 2];
         Vector2[] uv = new Vector2[vertices.Length];
@@ -619,7 +668,26 @@ public class ClothObject : MonoBehaviour
         // Add the total to p.forceAccumulator
         
         // YOUR CODE HERE - Phase 1
-        
+        for (int i = 0; i < xParticles; i++)
+        {
+            for (int j = 0; j < yParticles; j++)
+            {
+                if (!checkFixedPoint(i, j))
+                {
+                    Particle p = particles[i * xParticles + j];
+                    Vector3 forces = p.GetForces();
+                    foreach (IForce f in _globalForces)
+                    {
+                        forces += f.GetForce(p);
+                    }
+                    if (enableWind)
+                    {
+                        forces += GetWindAtPoint(p.Position, CalculateParticleNormal(i, j));
+                    }
+                    p.forceAccumulator = forces;
+                }   
+            }
+        }
         
         // =====================================================================
         // PHASE 2: VERLET INTEGRATION + COLLISIONS + CONSTRAINTS
@@ -635,7 +703,24 @@ public class ClothObject : MonoBehaviour
         //   6. Calculate constraints with p.CalculateDynamicInverseConstraint()
         
         // YOUR CODE HERE - Phase 2
-        
+        for (int i = 0; i < xParticles; i++)
+        {
+            for (int j = 0; j < yParticles; j++)
+            {
+                if (!checkFixedPoint(i, j))
+                {
+                    Particle p = particles[i * xParticles + j];
+                    Vector3 acceleration = p.forceAccumulator / p.Mass;
+                    p.forceAccumulator = Vector3.zero;
+                    Vector3 temp = p.lastPosition;
+                    p.lastPosition = p.Position;
+                    p.Position = 2 * p.Position - temp + acceleration * Mathf.Pow(Time.deltaTime, 2);
+                    p.Velocity = (p.Position - p.lastPosition) / Time.deltaTime;
+                    HandleCollisions(p);
+                    p.CalculateDynamicInverseConstraint();
+                }   
+            }
+        }
         
         // =====================================================================
         // PHASE 3: APPLY CONSTRAINTS + UPDATE MESH
@@ -649,7 +734,23 @@ public class ClothObject : MonoBehaviour
         // using _transform.InverseTransformPoint()
         
         // YOUR CODE HERE - Phase 3
-        
+        for (int i = 0; i < xParticles; i++)
+        {
+            for (int j = 0; j < yParticles; j++)
+            {
+                if (!checkFixedPoint(i, j))
+                {
+                    Particle p = particles[i * xParticles + j];
+                    p.ApplyDynamicInverseConstraint();
+                    vertices[i * xParticles + j] = p.Position;
+                    vertices[i * xParticles + j + particles.Count] = p.Position;
+                }   
+            }
+        }
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            vertices[i] = _transform.InverseTransformPoint(vertices[i]);
+        }
         
         // Update mesh (provided)
         mesh.vertices = vertices;

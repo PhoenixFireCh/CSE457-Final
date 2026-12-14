@@ -270,9 +270,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3ab7683cffaa343098daa4d51844c562, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  structuralConstant: 40
-  shearConstant: 20
-  flexionConstant: 20
+  structuralConstant: 1
+  shearConstant: 1
+  flexionConstant: 1
   criticalDisplacementRatio: 0.2
   xParticles: 20
   yParticles: 20
